@@ -1,4 +1,4 @@
-"""승인된 카드뉴스를 @potlab_korea 인스타그램에 캐러셀로 게시한다.
+"""승인된 카드뉴스(JPG 2~20장)나 릴스(MP4 1개)를 @potlab_korea에 게시한다.
 
 MODE=check   : 계정, 이미지, 캡션을 점검하고 게시 준비까지만 한다 (게시 안 함)
 MODE=publish : CONFIRM 값이 '승인'일 때만 실제로 게시한다
@@ -53,10 +53,10 @@ def wait_until_ready(container, token):
         if status == "FINISHED":
             return
         if status in ("ERROR", "EXPIRED"):
-            stop(f"이미지 처리에 실패했어요 (상태: {status})")
+            stop(f"미디어 처리에 실패했어요 (상태: {status})")
         if attempt < 5:
             time.sleep(POLL_SECONDS)
-    stop("5분 안에 이미지 처리가 끝나지 않았어요. 잠시 뒤 다시 실행해 주세요.")
+    stop("5분 안에 미디어 처리가 끝나지 않았어요. 잠시 뒤 다시 실행해 주세요.")
 
 
 def main():
@@ -78,7 +78,10 @@ def main():
     if record.exists():
         stop(f"이미 게시한 게시물이에요: {record.read_text(encoding='utf-8')}")
     images = sorted(folder.glob("*.jpg"))
-    if not 2 <= len(images) <= 20:
+    videos = sorted(folder.glob("*.mp4"))
+    if videos and (len(videos) > 1 or images):
+        stop("릴스 폴더에는 MP4 1개만 넣어 주세요.")
+    if not videos and not 2 <= len(images) <= 20:
         stop(f"JPG 이미지가 2~20장이어야 해요. 지금은 {len(images)}장이에요.")
     caption_file = folder / "caption.txt"
     if not caption_file.exists():
@@ -103,27 +106,37 @@ def main():
         f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}"
         f"/{os.environ['GITHUB_SHA']}/posts/{post_id}/"
     )
-    children = []
-    for image in images:
-        item = call(
-            "POST", f"{user_id}/media", token,
-            image_url=base + urllib.parse.quote(image.name), is_carousel_item="true",
+    if videos:
+        container = call(
+            "POST", f"{user_id}/media", token, media_type="REELS",
+            video_url=base + urllib.parse.quote(videos[0].name),
+            caption=caption, share_to_feed="true",
         )
-        wait_until_ready(item["id"], token)
-        children.append(item["id"])
-        print(f"이미지 준비: {image.name}")
-
-    carousel = call(
-        "POST", f"{user_id}/media", token,
-        media_type="CAROUSEL", children=",".join(children), caption=caption,
-    )
-    wait_until_ready(carousel["id"], token)
+        wait_until_ready(container["id"], token)
+        print(f"릴스 준비: {videos[0].name}")
+    else:
+        # 먼저 모두 요청한 뒤 확인해서 대기 시간을 줄인다
+        children = []
+        for image in images:
+            item = call(
+                "POST", f"{user_id}/media", token,
+                image_url=base + urllib.parse.quote(image.name), is_carousel_item="true",
+            )
+            children.append(item["id"])
+        for image, child in zip(images, children):
+            wait_until_ready(child, token)
+            print(f"이미지 준비: {image.name}")
+        container = call(
+            "POST", f"{user_id}/media", token,
+            media_type="CAROUSEL", children=",".join(children), caption=caption,
+        )
+        wait_until_ready(container["id"], token)
 
     if mode == "check":
         print("점검 통과: 게시하지 않았어요. 이제 publish로 실행할 수 있어요.")
         return
 
-    media = call("POST", f"{user_id}/media_publish", token, creation_id=carousel["id"])
+    media = call("POST", f"{user_id}/media_publish", token, creation_id=container["id"])
     result = {"post_id": post_id, "media_id": media["id"]}
     # 게시 직후 먼저 기록하고, 링크는 그다음에 채운다
     record.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")

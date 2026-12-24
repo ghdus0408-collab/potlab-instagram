@@ -4,7 +4,7 @@
 
 ## 게시 방법
 
-1. `posts/게시물ID/` 폴더에 `01.jpg`, `02.jpg` … 이미지와 `caption.txt`를 넣습니다.
+1. `posts/게시물ID/` 폴더에 `01.jpg`, `02.jpg` … 이미지와 `caption.txt`를 넣습니다. 릴스는 이미지 대신 `reel.mp4` 하나만 넣습니다.
 2. **Actions → 인스타그램 게시 → Run workflow**를 누릅니다.
 3. `mode`를 **check**로 실행합니다. 게시하지 않고 점검만 합니다.
 4. 점검이 통과하면 `mode`를 **publish**로 바꾸고 `confirm`에 `승인`을 적어 실행합니다.
