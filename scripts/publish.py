@@ -77,10 +77,13 @@ def main():
     record = folder / "published.json"
     if record.exists():
         stop(f"이미 게시한 게시물이에요: {record.read_text(encoding='utf-8')}")
-    images = sorted(folder.glob("*.jpg"))
+    cover = folder / "cover.jpg"
+    images = sorted(p for p in folder.glob("*.jpg") if p != cover)
     videos = sorted(folder.glob("*.mp4"))
     if videos and (len(videos) > 1 or images):
-        stop("릴스 폴더에는 MP4 1개만 넣어 주세요.")
+        stop("릴스 폴더에는 MP4 1개와 cover.jpg만 넣어 주세요.")
+    if videos and not cover.exists():
+        stop("cover.jpg가 없어요. 프로필에서 제목이 잘리지 않게 커버를 넣어 주세요.")
     if not videos and not 2 <= len(images) <= 20:
         stop(f"JPG 이미지가 2~20장이어야 해요. 지금은 {len(images)}장이에요.")
     caption_file = folder / "caption.txt"
@@ -110,7 +113,7 @@ def main():
         container = call(
             "POST", f"{user_id}/media", token, media_type="REELS",
             video_url=base + urllib.parse.quote(videos[0].name),
-            caption=caption, share_to_feed="true",
+            cover_url=base + cover.name, caption=caption, share_to_feed="true",
         )
         wait_until_ready(container["id"], token)
         print(f"릴스 준비: {videos[0].name}")
