@@ -1,0 +1,54 @@
+name: 인스타그램 게시
+
+on:
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: "게시물 ID (예: PL-20261225-v2)"
+        required: true
+        type: string
+      mode:
+        description: "check = 점검만, publish = 실제 게시"
+        required: true
+        type: choice
+        options: [check, publish]
+        default: check
+      confirm:
+        description: "실제 게시할 때만 '승인' 입력"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: 점검 또는 게시
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          POST_ID: ${{ inputs.post_id }}
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          python3 scripts/publish.py
+      - name: 게시 기록 저장
+        if: always()
+        run: |
+          git add posts
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "게시 기록 추가"
+          git pull --rebase
+          git push
