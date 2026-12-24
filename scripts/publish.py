@@ -1,7 +1,10 @@
 """승인된 카드뉴스(JPG 2~20장)나 릴스(MP4 1개)를 @potlab_korea에 게시한다.
 
 MODE=check   : 계정, 이미지, 캡션을 점검하고 게시 준비까지만 한다 (게시 안 함)
-MODE=publish : CONFIRM 값이 '승인'일 때만 실제로 게시한다
+MODE=publish : CONFIRM 값이 '승인'일 때만 실제로 게시하고 첫 댓글과 대댓글을 단다
+MODE=comment : 이미 게시한 글에 빠진 댓글과 대댓글만 단다 (CONFIRM '승인' 필요)
+
+comment.txt = 첫 댓글, reply.txt = 그 아래 대댓글(해시태그). 둘 다 없으면 달지 않는다.
 """
 import json
 import os
@@ -20,12 +23,16 @@ EXPECTED_USERNAME = "potlab_korea"
 IG_USER_ID = "17841420421744867"
 
 
+class ApiError(Exception):
+    pass
+
+
 def stop(message):
     print(f"::error::{message}")
     sys.exit(1)
 
 
-def call(method, path, token, **params):
+def request_api(method, path, token, **params):
     data = urllib.parse.urlencode(params)
     url = f"{API}/{path}"
     body = None
@@ -41,9 +48,61 @@ def call(method, path, token, **params):
             return json.load(response)
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", "replace")[:500]
-        stop(f"인스타그램이 요청을 거절했어요 ({error.code}): {detail}")
+        raise ApiError(f"인스타그램이 요청을 거절했어요 ({error.code}): {detail}")
     except (urllib.error.URLError, TimeoutError) as error:
-        stop(f"인스타그램에 연결하지 못했어요: {error}")
+        raise ApiError(f"인스타그램에 연결하지 못했어요: {error}")
+
+
+def call(method, path, token, **params):
+    try:
+        return request_api(method, path, token, **params)
+    except ApiError as error:
+        stop(error)
+
+
+def read_text(path):
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
+
+
+def save(record, result):
+    record.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+
+
+def check_comment_permission(token):
+    try:
+        data = request_api("GET", "me/permissions", token).get("data", [])
+    except ApiError as error:
+        print(f"::warning::댓글 권한을 확인하지 못했어요: {error}")
+        return
+    granted = {p.get("permission") for p in data if p.get("status") == "granted"}
+    if "instagram_manage_comments" in granted:
+        print("댓글 권한: 있음")
+    else:
+        print("::warning::댓글 권한(instagram_manage_comments)이 없어요. 게시는 되지만 댓글은 못 달아요.")
+
+
+def add_comments(record, result, comment, reply, token):
+    """댓글이 실패해도 게시물은 이미 올라갔으므로 멈추지 않고 기록만 남긴다."""
+    try:
+        if comment and not result.get("comment_id"):
+            # 응답을 못 받고 실제로는 달린 경우의 중복 방지
+            found = request_api("GET", f"{result['media_id']}/comments", token, fields="id,text")
+            same = [c["id"] for c in found.get("data", []) if (c.get("text") or "").strip() == comment]
+            result["comment_id"] = same[0] if same else request_api(
+                "POST", f"{result['media_id']}/comments", token, message=comment)["id"]
+            save(record, result)
+            print("첫 댓글 완료")
+        if reply and not result.get("reply_id"):
+            found = request_api("GET", f"{result['comment_id']}/replies", token, fields="id,text")
+            same = [c["id"] for c in found.get("data", []) if (c.get("text") or "").strip() == reply]
+            result["reply_id"] = same[0] if same else request_api(
+                "POST", f"{result['comment_id']}/replies", token, message=reply)["id"]
+            save(record, result)
+            print("대댓글 완료")
+        return True
+    except ApiError as error:
+        print(f"::warning::게시물은 올라갔지만 댓글을 다 달지 못했어요: {error}")
+        return False
 
 
 def wait_until_ready(container, token):
@@ -66,15 +125,29 @@ def main():
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+", post_id):
         stop("게시물 ID가 올바르지 않아요. 예: PL-20261225-v2")
-    if mode not in ("check", "publish"):
-        stop("mode는 check 또는 publish여야 해요.")
-    if mode == "publish" and os.environ.get("CONFIRM", "").strip() != "승인":
+    if mode not in ("check", "publish", "comment"):
+        stop("mode는 check, publish, comment 중 하나여야 해요.")
+    if mode != "check" and os.environ.get("CONFIRM", "").strip() != "승인":
         stop("실제 게시하려면 confirm 칸에 '승인'이라고 적어 주세요.")
     if not token:
         stop("IG_ACCESS_TOKEN이 없어요. GitHub Secrets에 등록해 주세요.")
 
     folder = Path("posts") / post_id
     record = folder / "published.json"
+    comment = read_text(folder / "comment.txt")
+    reply = read_text(folder / "reply.txt")
+    if reply and not comment:
+        stop("reply.txt를 달려면 comment.txt도 있어야 해요.")
+    hashtags = re.findall(r"#\w+", "\n".join([read_text(folder / "caption.txt"), comment, reply]))
+    if len(hashtags) > 5:
+        stop(f"해시태그는 캡션과 댓글을 합쳐 5개까지예요. 지금은 {len(hashtags)}개예요.")
+    if mode == "comment":
+        if not record.exists() or not comment:
+            stop("게시 기록과 comment.txt가 모두 있어야 댓글을 달 수 있어요.")
+        result = json.loads(record.read_text(encoding="utf-8"))
+        if not add_comments(record, result, comment, reply, token):
+            sys.exit(1)
+        return
     if record.exists():
         stop(f"이미 게시한 게시물이에요: {record.read_text(encoding='utf-8')}")
     cover = folder / "cover.jpg"
@@ -98,6 +171,8 @@ def main():
         stop(f"연결된 계정이 @{account.get('username')}예요. 게시를 중단했어요.")
     user_id = IG_USER_ID
     print(f"계정 확인: @{EXPECTED_USERNAME}")
+
+    check_comment_permission(token)
 
     # 기록 저장 전에 실행이 끊긴 경우의 중복 게시 방지
     recent = call("GET", f"{user_id}/media", token, fields="caption,permalink", limit="25")
@@ -142,10 +217,11 @@ def main():
     media = call("POST", f"{user_id}/media_publish", token, creation_id=container["id"])
     result = {"post_id": post_id, "media_id": media["id"]}
     # 게시 직후 먼저 기록하고, 링크는 그다음에 채운다
-    record.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    save(record, result)
     result["permalink"] = call("GET", media["id"], token, fields="permalink").get("permalink")
-    record.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    save(record, result)
     print(f"게시 완료: {result['permalink']}")
+    add_comments(record, result, comment, reply, token)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as file:

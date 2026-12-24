@@ -8,13 +8,13 @@ on:
         required: true
         type: string
       mode:
-        description: "check = 점검만, publish = 실제 게시"
+        description: "check = 점검만, publish = 실제 게시, comment = 빠진 댓글만 달기"
         required: true
         type: choice
-        options: [check, publish]
+        options: [check, publish, comment]
         default: check
       confirm:
-        description: "실제 게시할 때만 '승인' 입력"
+        description: "게시하거나 댓글을 달 때만 '승인' 입력"
         required: false
         type: string
 
