@@ -13,9 +13,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-API = os.environ.get("IG_API_BASE", "https://graph.instagram.com/v27.0")
+API = os.environ.get("IG_API_BASE", "https://graph.facebook.com/v27.0")
 POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "60"))
 EXPECTED_USERNAME = "potlab_korea"
+# Meta 앱 대시보드(통합 로그인)에 표시되는 인스타그램 계정 ID
+IG_USER_ID = "17841420421744867"
 
 
 def stop(message):
@@ -85,10 +87,10 @@ def main():
     if not caption or len(caption) > 2200:
         stop(f"캡션은 1~2,200자여야 해요. 지금은 {len(caption)}자예요.")
 
-    account = call("GET", "me", token, fields="user_id,username")
+    account = call("GET", IG_USER_ID, token, fields="id,username")
     if account.get("username") != EXPECTED_USERNAME:
         stop(f"연결된 계정이 @{account.get('username')}예요. 게시를 중단했어요.")
-    user_id = account["user_id"]
+    user_id = IG_USER_ID
     print(f"계정 확인: @{EXPECTED_USERNAME}")
 
     # 기록 저장 전에 실행이 끊긴 경우의 중복 게시 방지

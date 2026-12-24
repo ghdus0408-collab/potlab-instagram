@@ -13,5 +13,5 @@
 
 - 액세스 토큰은 **Settings → Secrets and variables → Actions**에 `IG_ACCESS_TOKEN` 이름으로만 저장합니다. 파일이나 채팅에 적지 않습니다.
 - 이 저장소는 공개입니다. 환자 정보, 회의자료, 매뉴얼 PDF, 매출 자료를 올리지 않습니다.
-- 토큰은 60일 뒤 만료됩니다. 50일쯤에 Meta 앱 대시보드에서 새로 발급해 교체합니다.
+- 토큰이 만료되면 Meta 앱 대시보드(API setup with Unified login)에서 새로 발급해 교체합니다.
 - 참여 유도 댓글은 게시 후 직접 답니다.
