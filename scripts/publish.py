@@ -3,6 +3,7 @@
 MODE=check   : 계정, 이미지, 캡션을 점검하고 게시 준비까지만 한다 (게시 안 함)
 MODE=publish : CONFIRM 값이 '승인'일 때만 실제로 게시하고 첫 댓글과 대댓글을 단다
 MODE=comment : 이미 게시한 글에 빠진 댓글과 대댓글만 단다 (CONFIRM '승인' 필요)
+MODE=delete_reply : 기록된 대댓글 1개만 지운다 (CONFIRM '승인' 필요)
 
 comment.txt = 첫 댓글, reply.txt = 그 아래 대댓글(해시태그). 둘 다 없으면 달지 않는다.
 """
@@ -125,8 +126,8 @@ def main():
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+", post_id):
         stop("게시물 ID가 올바르지 않아요. 예: PL-20261225-v2")
-    if mode not in ("check", "publish", "comment"):
-        stop("mode는 check, publish, comment 중 하나여야 해요.")
+    if mode not in ("check", "publish", "comment", "delete_reply"):
+        stop("mode는 check, publish, comment, delete_reply 중 하나여야 해요.")
     if mode != "check" and os.environ.get("CONFIRM", "").strip() != "승인":
         stop("실제 게시하려면 confirm 칸에 '승인'이라고 적어 주세요.")
     if not token:
@@ -141,6 +142,17 @@ def main():
     hashtags = re.findall(r"#\w+", "\n".join([read_text(folder / "caption.txt"), comment, reply]))
     if len(hashtags) > 5:
         stop(f"해시태그는 캡션과 댓글을 합쳐 5개까지예요. 지금은 {len(hashtags)}개예요.")
+    if mode == "delete_reply":
+        result = json.loads(read_text(record) or "{}")
+        if not result.get("reply_id"):
+            stop("지울 대댓글 기록이 없어요.")
+        if not call("DELETE", result["reply_id"], token).get("success"):
+            stop("대댓글이 지워졌는지 확인하지 못했어요.")
+        del result["reply_id"]
+        save(record, result)
+        left = call("GET", f"{result['comment_id']}/replies", token, fields="id").get("data", [])
+        print(f"대댓글 삭제 완료 (첫 댓글에 남은 답글 {len(left)}개)")
+        return
     if mode == "comment":
         if not record.exists() or not comment:
             stop("게시 기록과 comment.txt가 모두 있어야 댓글을 달 수 있어요.")
