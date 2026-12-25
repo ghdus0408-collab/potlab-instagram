@@ -4,6 +4,8 @@ MODE=check   : 계정, 이미지, 캡션을 점검하고 게시 준비까지만 
 MODE=publish : CONFIRM 값이 '승인'일 때만 실제로 게시하고 첫 댓글과 대댓글을 단다
 MODE=comment : 이미 게시한 글에 빠진 댓글과 대댓글만 단다 (CONFIRM '승인' 필요)
 MODE=delete_reply : 기록된 대댓글 1개만 지운다 (CONFIRM '승인' 필요)
+MODE=replace_comment : 첫 댓글과 대댓글을 지우고 지금 파일 내용으로 다시 단다 (CONFIRM '승인' 필요)
+                       다른 사람의 답글이 있으면 지우지 않고 멈춘다
 
 comment.txt = 첫 댓글, reply.txt = 그 아래 대댓글(해시태그). 둘 다 없으면 달지 않는다.
 """
@@ -126,8 +128,8 @@ def main():
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+", post_id):
         stop("게시물 ID가 올바르지 않아요. 예: PL-20261225-v2")
-    if mode not in ("check", "publish", "comment", "delete_reply"):
-        stop("mode는 check, publish, comment, delete_reply 중 하나여야 해요.")
+    if mode not in ("check", "publish", "comment", "delete_reply", "replace_comment"):
+        stop("mode는 check, publish, comment, delete_reply, replace_comment 중 하나여야 해요.")
     if mode != "check" and os.environ.get("CONFIRM", "").strip() != "승인":
         stop("실제 게시하려면 confirm 칸에 '승인'이라고 적어 주세요.")
     if not token:
@@ -152,6 +154,24 @@ def main():
         save(record, result)
         left = call("GET", f"{result['comment_id']}/replies", token, fields="id").get("data", [])
         print(f"대댓글 삭제 완료 (첫 댓글에 남은 답글 {len(left)}개)")
+        return
+    if mode == "replace_comment":
+        result = json.loads(read_text(record) or "{}")
+        old = result.get("comment_id")
+        if not old or not comment:
+            stop("첫 댓글 기록과 comment.txt가 모두 있어야 바꿀 수 있어요.")
+        replies = call("GET", f"{old}/replies", token, fields="id").get("data", [])
+        others = [c for c in replies if c["id"] != result.get("reply_id")]
+        if others:
+            stop(f"다른 답글이 {len(others)}개 있어서 지우지 않았어요.")
+        if not call("DELETE", old, token).get("success"):
+            stop("첫 댓글이 지워졌는지 확인하지 못했어요.")
+        result.pop("comment_id")
+        result.pop("reply_id", None)
+        save(record, result)
+        print("이전 첫 댓글 삭제 완료")
+        if not add_comments(record, result, comment, reply, token):
+            sys.exit(1)
         return
     if mode == "comment":
         if not record.exists() or not comment:
