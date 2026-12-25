@@ -8,6 +8,7 @@ MODE=replace_comment : 첫 댓글과 대댓글을 지우고 지금 파일 내용
                        다른 사람의 답글이 있으면 지우지 않고 멈춘다
 
 comment.txt = 첫 댓글, reply.txt = 그 아래 대댓글(해시태그). 둘 다 없으면 달지 않는다.
+ai-label.txt가 있으면(내용은 비워도 됨) 인스타그램 공식 AI 표시를 켜고 게시한다.
 """
 import json
 import os
@@ -212,6 +213,9 @@ def main():
         if (media.get("caption") or "").strip() == caption:
             stop(f"같은 캡션의 게시물이 이미 있어요: {media.get('permalink')}")
 
+    ai = {"is_ai_generated": "true"} if (folder / "ai-label.txt").exists() else {}
+    print(f"AI 표시: {'켬' if ai else '끔'}")
+
     base = (
         f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}"
         f"/{os.environ['GITHUB_SHA']}/posts/{post_id}/"
@@ -220,7 +224,7 @@ def main():
         container = call(
             "POST", f"{user_id}/media", token, media_type="REELS",
             video_url=base + urllib.parse.quote(videos[0].name),
-            cover_url=base + cover.name, caption=caption, share_to_feed="true",
+            cover_url=base + cover.name, caption=caption, share_to_feed="true", **ai,
         )
         wait_until_ready(container["id"], token)
         print(f"릴스 준비: {videos[0].name}")
@@ -238,7 +242,7 @@ def main():
             print(f"이미지 준비: {image.name}")
         container = call(
             "POST", f"{user_id}/media", token,
-            media_type="CAROUSEL", children=",".join(children), caption=caption,
+            media_type="CAROUSEL", children=",".join(children), caption=caption, **ai,
         )
         wait_until_ready(container["id"], token)
 
@@ -253,6 +257,12 @@ def main():
     result["permalink"] = call("GET", media["id"], token, fields="permalink").get("permalink")
     save(record, result)
     print(f"게시 완료: {result['permalink']}")
+    if ai:
+        try:
+            shown = request_api("GET", media["id"], token, fields="is_ai_generated").get("is_ai_generated")
+        except ApiError as error:
+            shown = error
+        print("AI 표시 확인: 켜짐" if shown is True else f"::warning::AI 표시가 켜졌는지 확인하지 못했어요. 앱에서 봐 주세요: {shown}")
     add_comments(record, result, comment, reply, token)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
