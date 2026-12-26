@@ -28,7 +28,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: python3 scripts/insights.py
       - uses: actions/upload-artifact@v4
-        if: hashFiles('insights.cms') != ''
+        if: always() && hashFiles('insights.cms') != ''
         with:
           name: encrypted-insights
           path: insights.cms
