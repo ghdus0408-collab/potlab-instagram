@@ -99,6 +99,16 @@ def encrypt(snapshot, destination):
                    env={"PATH": os.environ["PATH"]})
 
 
+def diagnostic():
+    # Never emit a raw error message or the list of granted scopes.
+    try:
+        permissions = get("me/permissions")["data"]
+        granted = {p["permission"] for p in permissions if p.get("status") == "granted"}
+        return "instagram_manage_insights " + ("granted" if "instagram_manage_insights" in granted else "not listed")
+    except Exception:
+        return "permission list unavailable"
+
+
 def main():
     snapshot = collect(datetime.now(timezone.utc), os.getenv("EVENT") == "schedule")
     rows = snapshot["posts"]
@@ -106,14 +116,17 @@ def main():
         encrypt(snapshot, "insights.cms")
         if not any(isinstance(row.get("reach"), (int, float)) for row in rows):
             reason = next((row["reach"] for row in rows if isinstance(row["reach"], str)), "no data")
-            raise Failure("reach unavailable: " + reason)
-        print("Collection succeeded. Check encrypted file for metric availability.")
+            raise Failure("reach unavailable: " + reason + " / " + diagnostic())
+        for name in ("views", "reach", "saved", "shares", "follows", "ig_reels_avg_watch_time"):
+            available = any(isinstance(row.get(name), (int, float)) for row in rows)
+            print("::notice::" + name + (" available" if available else " unavailable"))
 
 
 if __name__ == "__main__":
     try:
         main()
     except Failure as exc:
-        raise SystemExit(str(exc)) from None
+        print("::error::" + str(exc))
+        raise SystemExit(1) from None
     except Exception as exc:
         raise SystemExit("Collection failed: " + type(exc).__name__) from None
